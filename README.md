@@ -12,7 +12,7 @@ npm start
 
 By default, the server listens on port `8080`, allows the GitHub Pages site origin (`https://dillypipy10.github.io`), and stores the latest 100 messages in `data/messages.json`. The `data/` directory is ignored by Git.
 
-For deployment, run the server on a publicly reachable Node.js host with HTTPS and persistent disk storage. Configure:
+For deployment, run the server on a publicly reachable Node.js host with HTTPS. Persistent disk storage is optional; without it, saved global chat history may be lost when the service restarts. Configure:
 
 - `PORT`: port provided by the hosting service.
 - `ALLOWED_ORIGINS`: comma-separated browser origins allowed to connect. Include `https://dillypipy10.github.io`.
@@ -24,9 +24,9 @@ The `GET /health` endpoint can be used as a hosting health check.
 
 ## Deploy the chat server on Render
 
-`render.yaml` defines a single-instance Node.js web service with a 1 GB persistent disk for global chat history. Render's Starter service and persistent disk are paid resources; review Render's current pricing before deploying. In the Render dashboard, create a Blueprint from this repository after the deployment configuration is merged to `main`, choose a region, and review the resources before confirming.
+`render.yaml` requests Render's free Node.js web service and does not request a persistent disk. Create a Blueprint from this repository's `main` branch, choose a region, and review the resources. If Render prompts for a paid plan or disk, cancel instead of confirming. Free services may sleep when idle, and global chat history can be cleared when the service restarts or redeploys.
 
-After the service reports healthy, copy its HTTPS origin into `chat-config.js` as `window.CHAT_SERVER_URL` and publish that site change. The website will not connect to chat until this URL is set. Keep the service at one instance because chat sessions, local messages, and rate limits are held in memory.
+After the service reports healthy, copy its HTTPS origin into `chat-config.js` as `window.CHAT_SERVER_URL` and publish that site change. The website will not connect to chat until this URL is set. Keep the service to one instance because chat sessions, local messages, and rate limits are held in memory.
 
 ## Supabase sign-in
 
@@ -34,7 +34,7 @@ The browser uses the Supabase JavaScript client pinned in `package.json` and bun
 
 Enable email sign-in in Supabase Auth and configure its Site URL and allowed redirect URLs to include `https://dillypipy10.github.io/Project2.html` (plus the local URL when testing). Production magic-link email delivery may require configuring a custom SMTP provider in Supabase.
 
-Global chat keeps the latest 100 messages on disk. Local chat asks for browser location only when selected, rounds coordinates to about 0.001 degrees, and matches each message with users within 10 miles. Rounded coordinates are sent in a request body to create a temporary chat session; its token expires after 30 minutes without activity. The server keeps local messages and approximate coordinates in memory only; neither is written to disk, and both are lost when the server restarts. Coordinates are used for matching and are never sent to other chat users. Browser location is not independently verified and may be spoofed.
+Global chat keeps the latest 100 messages in the server's data file; on Render's free service this storage is temporary and history can be lost when the service restarts or redeploys. Local chat asks for browser location only when selected, rounds coordinates to about 0.001 degrees, and matches each message with users within 10 miles. Rounded coordinates are sent in a request body to create a temporary chat session; its token expires after 30 minutes without activity. The server keeps local messages and approximate coordinates in memory only; neither is written to disk, and both are lost when the server restarts. Coordinates are used for matching and are never sent to other chat users. Browser location is not independently verified and may be spoofed.
 
 ## Connect Chatterbox
 
