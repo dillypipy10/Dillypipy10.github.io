@@ -1,4 +1,4 @@
-K<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -121,7 +121,10 @@ K<!DOCTYPE html>
 
   <script>
     function sayHello() {
-      alert("Welcome to dillypippys site!");
+      const today = new Date();
+      const isAprilFirst = today.getMonth() === 3 && today.getDate() === 1;
+
+      alert(isAprilFirst ? "u have been hacked" : "Welcome to dillypippys site!");
     }
   </script>
 
