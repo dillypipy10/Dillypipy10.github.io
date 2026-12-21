@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Email Updates | people</title>
+  <title>Sign Up | people</title>
 
   <style>
     * {
@@ -52,6 +52,10 @@
       font-size: 36px;
     }
 
+    h1 span {
+      color: #78dcca;
+    }
+
     .description {
       color: #d3d9e8;
       line-height: 1.5;
@@ -93,6 +97,13 @@
       background: white;
     }
 
+    button:focus-visible,
+    input:focus-visible,
+    a:focus-visible {
+      outline: 3px solid #ffffff;
+      outline-offset: 3px;
+    }
+
     .privacy,
     #form-status {
       color: #c4cadd;
@@ -123,12 +134,12 @@
   </header>
 
   <main>
-    <p class="eyebrow">✉ EMAIL UPDATES</p>
-    <h1>Stay in the loop.</h1>
-    <p class="description">Get the latest news, updates, and announcements sent straight to your inbox.</p>
+    <p class="eyebrow">✉ NEWSLETTER</p>
+    <h1>Sign up to stay <span>in the loop.</span></h1>
+    <p class="description">Join the mailing list for the latest news, updates, and announcements.</p>
 
     <form id="subscribe-form">
-      <label for="email">Your email address</label>
+      <label for="email">Email address</label>
       <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
 
       <div class="honeypot" aria-hidden="true">
@@ -136,7 +147,7 @@
         <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
       </div>
 
-      <button type="submit">Subscribe for updates →</button>
+      <button type="submit">Sign Up to Stay in the Loop →</button>
     </form>
 
     <p id="form-status" aria-live="polite"></p>
@@ -157,10 +168,16 @@
       event.preventDefault();
       if (honeypot.value) return;
 
-      const subject = encodeURIComponent("Email updates subscription");
-      const body = encodeURIComponent(`Please add me to the email updates list.\n\nMy email address: ${emailInput.value.trim()}`);
+      const email = emailInput.value.trim();
+      if (!email) {
+        emailInput.focus();
+        return;
+      }
+
+      const subject = encodeURIComponent("Sign up for email updates");
+      const body = encodeURIComponent(`Please add me to the email updates list.\n\nMy email address: ${email}`);
       window.location.href = `mailto:Dominicdellavalle@outlook.com?subject=${subject}&body=${body}`;
-      status.textContent = "Your email app should open with a subscription request ready to send.";
+      status.textContent = "Thanks! Your email app should open with a signup request ready to send.";
     });
   </script>
 </body>
