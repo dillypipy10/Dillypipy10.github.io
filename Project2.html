@@ -156,7 +156,9 @@ button:disabled {
   <div id="login">
     <div id="sign-in-panel">
       <h2>Sign in to Chatterbox</h2>
-      <p>We’ll email you a secure sign-in link.</p>
+      <p>Sign in with Google or get a secure sign-in link by email.</p>
+      <button id="googleSignInButton" type="button">Continue with Google</button>
+      <p>Or use your email</p>
       <label for="authEmail">Email address</label>
       <input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com" required>
       <button id="sendLinkButton" type="button">Email me a sign-in link</button>
@@ -232,6 +234,7 @@ const sendButton = document.getElementById("sendButton");
 const authEmail = document.getElementById("authEmail");
 const authStatus = document.getElementById("authStatus");
 const sendLinkButton = document.getElementById("sendLinkButton");
+const googleSignInButton = document.getElementById("googleSignInButton");
 const signOutButton = document.getElementById("signOutButton");
 const signedInAs = document.getElementById("signed-in-as");
 const signInPanel = document.getElementById("sign-in-panel");
@@ -239,6 +242,7 @@ const joinPanel = document.getElementById("join-panel");
 const authSession = document.getElementById("auth-session");
 const chatPanel = document.getElementById("chat-panel");
 const chatServerUrl = getChatServerUrl();
+const authRedirectUrl = window.location.origin + window.location.pathname;
 const languages = [
   { code: "en", name: "English" },
   { code: "es", name: "Spanish" },
@@ -562,7 +566,7 @@ sendLinkButton.addEventListener("click", async function() {
   try {
     const { error } = await supabase.auth.signInWithOtp({
       email: email,
-      options: { emailRedirectTo: window.location.href }
+      options: { emailRedirectTo: authRedirectUrl }
     });
     if (error) throw error;
     authStatus.textContent = "Check your email for a secure sign-in link.";
@@ -570,6 +574,21 @@ sendLinkButton.addEventListener("click", async function() {
     authStatus.textContent = "Could not send sign-in link: " + error.message;
   } finally {
     sendLinkButton.disabled = false;
+  }
+});
+
+googleSignInButton.addEventListener("click", async function() {
+  googleSignInButton.disabled = true;
+  authStatus.textContent = "Redirecting to Google…";
+  try {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: authRedirectUrl }
+    });
+    if (error) throw error;
+  } catch (error) {
+    authStatus.textContent = "Could not sign in with Google: " + error.message;
+    googleSignInButton.disabled = false;
   }
 });
 
@@ -659,7 +678,7 @@ getCurrentUser()
       showSignedIn(user);
     } else {
       showSignedOut();
-      authStatus.textContent = "Sign in with your email to join the chat.";
+      authStatus.textContent = "Sign in with Google or email to join the chat.";
     }
   })
   .catch(function(error) {
