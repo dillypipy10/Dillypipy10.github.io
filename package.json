@@ -2,6 +2,7 @@
   "name": "people-app",
   "private": true,
   "scripts": {
+    "start": "node server.js",
     "android:init": "bubblewrap init --manifest=https://dillypipy10.github.io/manifest.webmanifest",
     "android:build": "bubblewrap build",
     "android:update": "bubblewrap update"

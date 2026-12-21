@@ -147,7 +147,7 @@ button:disabled {
 
 <header>
   <h1>💬 Chatterbox</h1>
-  <p>Chat locally in this browser!</p>
+  <p>Chat online with people anywhere.</p>
 </header>
 
 <div class="container">
@@ -169,7 +169,7 @@ button:disabled {
 
   <div class="chat">
 
-    <h2>Local Chat</h2>
+    <h2>Chat</h2>
 
     <div class="filters">
       <label for="languageFilter">Filter language</label>
@@ -203,14 +203,16 @@ button:disabled {
 
 </div>
 
+<script src="./chat-config.js"></script>
 <script>
-const messagesKey = "chatterbox.messages";
 const status = document.getElementById("status");
 const messagesElement = document.getElementById("messages");
 const messageInput = document.getElementById("messageInput");
 const languageFilter = document.getElementById("languageFilter");
 const messageLanguage = document.getElementById("messageLanguage");
+const joinButton = document.getElementById("joinButton");
 const sendButton = document.getElementById("sendButton");
+const chatServerUrl = getChatServerUrl();
 const languages = [
   { code: "en", name: "English" },
   { code: "es", name: "Spanish" },
@@ -227,6 +229,7 @@ const languages = [
 ];
 let username = "";
 let chatMessages = [];
+let serverReady = false;
 
 function addLanguageOptions(select, includeAll) {
   if (includeAll) {
@@ -247,6 +250,40 @@ function languageName(code) {
     return item.code === code;
   });
   return language ? language.name : "Unspecified";
+}
+
+function getChatServerUrl() {
+  const configuredUrl = typeof window.CHAT_SERVER_URL === "string"
+    ? window.CHAT_SERVER_URL.trim()
+    : "";
+  if (!configuredUrl) return "";
+
+  try {
+    const url = new URL(configuredUrl);
+    const isLocalHttp = url.protocol === "http:" &&
+      (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+    if ((url.protocol !== "https:" && !isLocalHttp) || url.pathname !== "/" || url.search || url.hash) {
+      return "";
+    }
+    return url.origin;
+  } catch (error) {
+    return "";
+  }
+}
+
+function isValidMessage(message) {
+  return message &&
+    typeof message.username === "string" &&
+    typeof message.text === "string" &&
+    (typeof message.language === "string" || message.language === undefined);
+}
+
+function setMessages(messages) {
+  if (!Array.isArray(messages) || !messages.every(isValidMessage)) {
+    throw new Error("The chat server returned invalid message data.");
+  }
+  chatMessages = messages.slice(-100);
+  renderMessages();
 }
 
 addLanguageOptions(languageFilter, true);
@@ -289,36 +326,55 @@ function renderMessages() {
   messagesElement.scrollTop = messagesElement.scrollHeight;
 }
 
-function saveMessages() {
-  try {
-    localStorage.setItem(messagesKey, JSON.stringify(chatMessages));
-    return true;
-  } catch (error) {
-    return error;
-  }
-}
-
-try {
-  const savedMessages = localStorage.getItem(messagesKey);
-  if (savedMessages) {
-    const parsedMessages = JSON.parse(savedMessages);
-    if (!Array.isArray(parsedMessages)) {
-      throw new Error("Saved chat history has an invalid format.");
-    }
-
-    chatMessages = parsedMessages.filter(function(message) {
-      return message &&
-        typeof message.username === "string" &&
-        typeof message.text === "string";
-    }).slice(-100);
-  }
-} catch (error) {
-  status.textContent = "Could not load saved messages: " + error.message;
-}
-
 renderMessages();
 
+async function connectToChatServer() {
+  if (!chatServerUrl) {
+    status.textContent = "Chat server not configured. Set CHAT_SERVER_URL in chat-config.js.";
+    joinButton.disabled = true;
+    return;
+  }
+
+  try {
+    const response = await fetch(chatServerUrl + "/api/messages");
+    if (!response.ok) {
+      throw new Error("Server returned HTTP " + response.status + ".");
+    }
+    setMessages(await response.json());
+    serverReady = true;
+    joinButton.disabled = false;
+    status.textContent = "Connected to chat server. Choose a username to join.";
+
+    const events = new EventSource(chatServerUrl + "/api/events");
+    events.onopen = function() {
+      status.textContent = username
+        ? "🟢 Joined as " + username + ". Messages are shared online."
+        : "Connected to chat server. Choose a username to join.";
+    };
+    events.onmessage = function(event) {
+      try {
+        setMessages(JSON.parse(event.data));
+      } catch (error) {
+        status.textContent = "Could not update chat: " + error.message;
+      }
+    };
+    events.onerror = function() {
+      status.textContent = "Connection interrupted. Reconnecting to chat server…";
+    };
+  } catch (error) {
+    status.textContent = "Could not connect to chat server: " + error.message;
+    joinButton.disabled = true;
+  }
+}
+
+connectToChatServer();
+
 window.joinChat = function() {
+  if (!serverReady) {
+    status.textContent = "The chat server is not connected yet.";
+    return;
+  }
+
   const name = document.getElementById("username").value.trim();
   if (name.length < 2 || name.length > 24) {
     status.textContent = "Choose a username with 2-24 characters.";
@@ -331,24 +387,35 @@ window.joinChat = function() {
   messageInput.disabled = false;
   messageLanguage.disabled = false;
   sendButton.disabled = false;
-  status.textContent = "🟢 Joined as " + username + ". Messages stay in this browser.";
+  status.textContent = "🟢 Joined as " + username + ". Messages are shared online.";
   messageInput.focus();
 };
 
-window.sendMessage = function() {
+window.sendMessage = async function() {
   const text = messageInput.value.trim();
-  if (!text || !username) return;
+  if (!text || !username || !serverReady || sendButton.disabled) return;
 
   const language = messageLanguage.value;
-  chatMessages.push({ username: username, text: text, language: language });
-  chatMessages = chatMessages.slice(-100);
-  renderMessages();
-  messageInput.value = "";
+  sendButton.disabled = true;
+  status.textContent = "Sending message…";
 
-  const result = saveMessages();
-  status.textContent = result === true
-    ? "Message saved in this browser (" + languageName(language) + ")."
-    : "Message added for this session, but could not be saved: " + result.message;
+  try {
+    const response = await fetch(chatServerUrl + "/api/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: username, text: text, language: language })
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      throw new Error(result.error || "The message could not be sent.");
+    }
+    messageInput.value = "";
+    status.textContent = "Message sent (" + languageName(language) + ").";
+  } catch (error) {
+    status.textContent = "Could not send message: " + error.message;
+  } finally {
+    sendButton.disabled = false;
+  }
 };
 
 languageFilter.addEventListener("change", renderMessages);
@@ -360,24 +427,6 @@ messageInput.addEventListener("keydown", function(event) {
   }
 });
 
-window.addEventListener("storage", function(event) {
-  if (event.key !== messagesKey) return;
-
-  try {
-    const updatedMessages = event.newValue ? JSON.parse(event.newValue) : [];
-    if (!Array.isArray(updatedMessages)) {
-      throw new Error("Saved chat history has an invalid format.");
-    }
-    chatMessages = updatedMessages.filter(function(message) {
-      return message &&
-        typeof message.username === "string" &&
-        typeof message.text === "string";
-    }).slice(-100);
-    renderMessages();
-  } catch (error) {
-    status.textContent = "Could not update saved messages: " + error.message;
-  }
-});
 </script>
 <script src="./app.js" defer></script>
 
