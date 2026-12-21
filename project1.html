@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Project 1 | people</title>
+  <title>Email Updates | people</title>
 
   <style>
     * {
@@ -12,6 +12,9 @@
 
     body {
       margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
       font-family: Arial, sans-serif;
       background: #0b1020;
       color: white;
@@ -21,35 +24,144 @@
     header,
     footer {
       background: #151e35;
-      padding: 25px;
+      padding: 20px;
     }
 
-    h1 {
+    header a {
       color: #78dcca;
-      font-size: 45px;
+      text-decoration: none;
     }
 
     main {
-      padding: 50px 20px;
+      width: min(100% - 32px, 480px);
+      margin: auto;
+      padding: 42px 32px;
+      background: #151e35;
+      border-radius: 16px;
     }
 
-    a {
+    .eyebrow {
       color: #78dcca;
+      font-size: 14px;
+      font-weight: bold;
+      letter-spacing: 0.08em;
+    }
+
+    h1 {
+      margin-bottom: 12px;
+      font-size: 36px;
+    }
+
+    .description {
+      color: #d3d9e8;
+      line-height: 1.5;
+    }
+
+    form {
+      margin-top: 28px;
+      text-align: left;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 8px;
+      font-weight: bold;
+    }
+
+    input[type="email"] {
+      width: 100%;
+      padding: 14px;
+      border: 1px solid #65708b;
+      border-radius: 8px;
+      font: inherit;
+    }
+
+    button {
+      width: 100%;
+      margin-top: 14px;
+      padding: 14px;
+      border: 0;
+      border-radius: 8px;
+      background: #78dcca;
+      color: #0b1020;
+      font: inherit;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: white;
+    }
+
+    .privacy,
+    #form-status {
+      color: #c4cadd;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .privacy a {
+      color: #78dcca;
+    }
+
+    .honeypot {
+      position: absolute;
+      left: -10000px;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+
+    footer {
+      margin-top: 40px;
     }
   </style>
 </head>
 <body>
   <header>
-    <h1>Project 1</h1>
+    <a href="index.html#projects">← Back to projects</a>
   </header>
 
   <main>
-    <p>Something awesome is coming!</p>
-    <p><a href="index.html#projects">Back to projects</a></p>
+    <p class="eyebrow">✉ EMAIL UPDATES</p>
+    <h1>Stay in the loop.</h1>
+    <p class="description">Get the latest news, updates, and announcements sent straight to your inbox.</p>
+
+    <form id="subscribe-form">
+      <label for="email">Your email address</label>
+      <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
+
+      <div class="honeypot" aria-hidden="true">
+        <label for="website">Leave this blank</label>
+        <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+      </div>
+
+      <button type="submit">Subscribe for updates →</button>
+    </form>
+
+    <p id="form-status" aria-live="polite"></p>
+    <p class="privacy">By subscribing, you agree to share your email address with this website’s owner to receive updates. You can request removal by <a href="mailto:Dominicdellavalle@outlook.com">contacting the site owner</a>.</p>
   </main>
 
   <footer>
     <p>© 2026 people</p>
   </footer>
+
+  <script>
+    const form = document.getElementById("subscribe-form");
+    const emailInput = document.getElementById("email");
+    const honeypot = document.getElementById("website");
+    const status = document.getElementById("form-status");
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (honeypot.value) return;
+
+      const subject = encodeURIComponent("Email updates subscription");
+      const body = encodeURIComponent(`Please add me to the email updates list.\n\nMy email address: ${emailInput.value.trim()}`);
+      window.location.href = `mailto:Dominicdellavalle@outlook.com?subject=${subject}&body=${body}`;
+      status.textContent = "Your email app should open with a subscription request ready to send.";
+    });
+  </script>
 </body>
 </html>
