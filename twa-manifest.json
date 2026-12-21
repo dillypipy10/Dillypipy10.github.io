@@ -1,0 +1,24 @@
+{
+  "packageId": "com.dillypipy10.people",
+  "host": "dillypipy10.github.io",
+  "name": "People",
+  "launcherName": "People",
+  "display": "standalone",
+  "themeColor": "#78dcca",
+  "navigationColor": "#0b1020",
+  "backgroundColor": "#0b1020",
+  "enableNotifications": false,
+  "startUrl": "/",
+  "iconUrl": "https://dillypipy10.github.io/icons/icon-512.png",
+  "maskableIconUrl": "https://dillypipy10.github.io/icons/icon-maskable-512.png",
+  "monochromeIconUrl": "https://dillypipy10.github.io/icons/icon-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "people"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "fallbackType": "customtabs",
+  "features": {}
+}
