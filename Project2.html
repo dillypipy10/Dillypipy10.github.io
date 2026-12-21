@@ -156,8 +156,8 @@ button:disabled {
   <div id="login">
     <div id="sign-in-panel">
       <h2>Sign in to Chatterbox</h2>
-      <p>Sign in with Google or get a secure sign-in link by email.</p>
-      <button id="googleSignInButton" type="button">Continue with Google</button>
+      <p>Sign in with GitHub or get a secure sign-in link by email.</p>
+      <button id="githubSignInButton" type="button">Continue with GitHub</button>
       <p>Or use your email</p>
       <label for="authEmail">Email address</label>
       <input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com" required>
@@ -234,7 +234,7 @@ const sendButton = document.getElementById("sendButton");
 const authEmail = document.getElementById("authEmail");
 const authStatus = document.getElementById("authStatus");
 const sendLinkButton = document.getElementById("sendLinkButton");
-const googleSignInButton = document.getElementById("googleSignInButton");
+const githubSignInButton = document.getElementById("githubSignInButton");
 const signOutButton = document.getElementById("signOutButton");
 const signedInAs = document.getElementById("signed-in-as");
 const signInPanel = document.getElementById("sign-in-panel");
@@ -587,18 +587,18 @@ sendLinkButton.addEventListener("click", async function() {
   }
 });
 
-googleSignInButton.addEventListener("click", async function() {
-  googleSignInButton.disabled = true;
-  authStatus.textContent = "Redirecting to Google…";
+githubSignInButton.addEventListener("click", async function() {
+  githubSignInButton.disabled = true;
+  authStatus.textContent = "Redirecting to GitHub…";
   try {
     const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
+      provider: "github",
       options: { redirectTo: authRedirectUrl }
     });
     if (error) throw error;
   } catch (error) {
-    authStatus.textContent = "Could not sign in with Google: " + error.message;
-    googleSignInButton.disabled = false;
+    authStatus.textContent = "Could not sign in with GitHub: " + error.message;
+    githubSignInButton.disabled = false;
   }
 });
 
@@ -689,8 +689,8 @@ getCurrentUser()
     } else {
       showSignedOut();
       authStatus.textContent = oauthCallbackError
-        ? "Google sign-in failed: " + oauthCallbackError
-        : "Sign in with Google or email to join the chat.";
+        ? "GitHub sign-in failed: " + oauthCallbackError
+        : "Sign in with GitHub or email to join the chat.";
     }
   })
   .catch(function(error) {
