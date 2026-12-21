@@ -55,6 +55,30 @@ header p {
   padding: 15px;
 }
 
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 15px 0 10px;
+}
+
+.filters label {
+  white-space: nowrap;
+}
+
+select {
+  min-width: 0;
+  padding: 12px;
+  border: none;
+  border-radius: 8px;
+  font: inherit;
+}
+
+.message-language {
+  color: #c7b6ff;
+  font-size: 12px;
+}
+
 .message {
   background: #353554;
   padding: 10px;
@@ -147,6 +171,11 @@ button:disabled {
 
     <h2>Local Chat</h2>
 
+    <div class="filters">
+      <label for="languageFilter">Filter language</label>
+      <select id="languageFilter" aria-label="Filter messages by language"></select>
+    </div>
+
     <div id="messages">
       <p>Welcome to Chatterbox!</p>
     </div>
@@ -159,6 +188,8 @@ button:disabled {
         maxlength="500"
         disabled
       >
+
+      <select id="messageLanguage" aria-label="Message language" disabled></select>
 
       <button id="sendButton" onclick="sendMessage()" disabled>
         Send
@@ -177,24 +208,81 @@ const messagesKey = "chatterbox.messages";
 const status = document.getElementById("status");
 const messagesElement = document.getElementById("messages");
 const messageInput = document.getElementById("messageInput");
+const languageFilter = document.getElementById("languageFilter");
+const messageLanguage = document.getElementById("messageLanguage");
 const sendButton = document.getElementById("sendButton");
+const languages = [
+  { code: "en", name: "English" },
+  { code: "es", name: "Spanish" },
+  { code: "fr", name: "French" },
+  { code: "de", name: "German" },
+  { code: "it", name: "Italian" },
+  { code: "pt", name: "Portuguese" },
+  { code: "zh", name: "Chinese" },
+  { code: "ja", name: "Japanese" },
+  { code: "ar", name: "Arabic" },
+  { code: "hi", name: "Hindi" },
+  { code: "ru", name: "Russian" },
+  { code: "other", name: "Other / not listed" }
+];
 let username = "";
 let chatMessages = [];
+
+function addLanguageOptions(select, includeAll) {
+  if (includeAll) {
+    select.add(new Option("All languages", "all"));
+  }
+
+  languages.forEach(function(language) {
+    select.add(new Option(language.name, language.code));
+  });
+
+  if (includeAll) {
+    select.add(new Option("Unspecified", "unspecified"));
+  }
+}
+
+function languageName(code) {
+  const language = languages.find(function(item) {
+    return item.code === code;
+  });
+  return language ? language.name : "Unspecified";
+}
+
+addLanguageOptions(languageFilter, true);
+addLanguageOptions(messageLanguage, false);
 
 function renderMessages() {
   messagesElement.replaceChildren();
 
-  chatMessages.forEach(function(message) {
+  const visibleMessages = chatMessages.filter(function(message) {
+    const code = languages.some(function(language) {
+      return language.code === message.language;
+    }) ? message.language : "unspecified";
+    return languageFilter.value === "all" || languageFilter.value === code;
+  });
+
+  if (visibleMessages.length === 0) {
+    const emptyState = document.createElement("p");
+    emptyState.textContent = "No messages in this language yet.";
+    messagesElement.appendChild(emptyState);
+  }
+
+  visibleMessages.forEach(function(message) {
     const item = document.createElement("div");
     item.className = "message";
 
     const name = document.createElement("b");
     name.textContent = message.username;
 
+    const language = document.createElement("small");
+    language.className = "message-language";
+    language.textContent = " · " + languageName(message.language);
+
     const text = document.createElement("span");
     text.textContent = message.text;
 
-    item.append(name, document.createElement("br"), text);
+    item.append(name, language, document.createElement("br"), text);
     messagesElement.appendChild(item);
   });
 
@@ -241,6 +329,7 @@ window.joinChat = function() {
   username = name;
   document.getElementById("login").style.display = "none";
   messageInput.disabled = false;
+  messageLanguage.disabled = false;
   sendButton.disabled = false;
   status.textContent = "🟢 Joined as " + username + ". Messages stay in this browser.";
   messageInput.focus();
@@ -250,16 +339,19 @@ window.sendMessage = function() {
   const text = messageInput.value.trim();
   if (!text || !username) return;
 
-  chatMessages.push({ username: username, text: text });
+  const language = messageLanguage.value;
+  chatMessages.push({ username: username, text: text, language: language });
   chatMessages = chatMessages.slice(-100);
   renderMessages();
   messageInput.value = "";
 
   const result = saveMessages();
   status.textContent = result === true
-    ? "Message saved in this browser."
+    ? "Message saved in this browser (" + languageName(language) + ")."
     : "Message added for this session, but could not be saved: " + result.message;
 };
+
+languageFilter.addEventListener("change", renderMessages);
 
 messageInput.addEventListener("keydown", function(event) {
   if (event.key === "Enter") {
