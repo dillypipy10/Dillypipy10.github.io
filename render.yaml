@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: chatterbox-server
+    runtime: node
+    plan: starter
+    numInstances: 1
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    disk:
+      name: chatterbox-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: https://dillypipy10.github.io
+      - key: CHAT_DATA_FILE
+        value: /var/data/messages.json
+      - key: TRUST_PROXY
+        value: "true"
