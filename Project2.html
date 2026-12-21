@@ -243,6 +243,16 @@ const authSession = document.getElementById("auth-session");
 const chatPanel = document.getElementById("chat-panel");
 const chatServerUrl = getChatServerUrl();
 const authRedirectUrl = window.location.origin + window.location.pathname;
+const oauthCallbackParams = [
+  new URLSearchParams(window.location.search),
+  new URLSearchParams(window.location.hash.slice(1))
+];
+const oauthCallbackError = oauthCallbackParams
+  .map(function(params) {
+    return params.get("error_description") || params.get("error");
+  })
+  .find(Boolean)
+  ?.slice(0, 240) || "";
 const languages = [
   { code: "en", name: "English" },
   { code: "es", name: "Spanish" },
@@ -678,7 +688,9 @@ getCurrentUser()
       showSignedIn(user);
     } else {
       showSignedOut();
-      authStatus.textContent = "Sign in with Google or email to join the chat.";
+      authStatus.textContent = oauthCallbackError
+        ? "Google sign-in failed: " + oauthCallbackError
+        : "Sign in with Google or email to join the chat.";
     }
   })
   .catch(function(error) {
