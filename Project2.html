@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chatterbox 💬</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #101020;
+  color: white;
+}
+
+header {
+  background: #6c3bdb;
+  padding: 20px;
+  text-align: center;
+}
+
+header h1 {
+  margin: 0;
+}
+
+header p {
+  margin: 8px 0 0;
+}
+
+.container {
+  max-width: 800px;
+  margin: 30px auto;
+  padding: 15px;
+}
+
+.chat {
+  background: #202039;
+  border-radius: 15px;
+  padding: 20px;
+}
+
+#messages {
+  height: 400px;
+  overflow-y: auto;
+  background: #15152b;
+  border-radius: 10px;
+  padding: 15px;
+}
+
+.message {
+  background: #353554;
+  padding: 10px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.message b {
+  color: #bd9aff;
+}
+
+.message small {
+  color: #aaa;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  margin-top: 15px;
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px;
+  border: none;
+  border-radius: 8px;
+}
+
+button {
+  padding: 12px 18px;
+  background: #8b5cf6;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #a78bfa;
+}
+
+button:disabled {
+  opacity: 0.5;
+}
+
+#login {
+  text-align: center;
+  margin-bottom: 20px;
+}
+
+#login input {
+  max-width: 250px;
+}
+
+#status {
+  text-align: center;
+  color: #c7b6ff;
+  font-size: 14px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>💬 Chatterbox</h1>
+  <p>Chat with people around the world!</p>
+</header>
+
+<div class="container">
+
+  <div id="login">
+    <h2>Welcome!</h2>
+    <p>Choose your username</p>
+
+    <input
+      id="username"
+      placeholder="Enter username"
+      maxlength="24"
+    >
+
+    <button id="joinButton" onclick="joinChat()">
+      Join Chat
+    </button>
+  </div>
+
+  <div class="chat">
+
+    <h2>🌎 Global Chat</h2>
+
+    <div id="messages">
+      <p>Welcome to Chatterbox!</p>
+    </div>
+
+    <div class="controls">
+
+      <input
+        id="messageInput"
+        placeholder="Type a message..."
+        maxlength="500"
+        disabled
+      >
+
+      <button id="sendButton" onclick="sendMessage()" disabled>
+        Send
+      </button>
+
+    </div>
+
+  </div>
+
+  <p id="status">Connecting...</p>
+
+</div>
+
+<script type="module">
+
+import { initializeApp }
+from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+
+import {
+  getDatabase,
+  ref,
+  push,
+  onValue,
+  query,
+  limitToLast,
+  serverTimestamp
+}
+from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
+
+import {
+  getAuth,
+  signInAnonymously
+}
+from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+
+// REPLACE THESE WITH YOUR FIREBASE SETTINGS
+
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  databaseURL: "YOUR_DATABASE_URL",
+  projectId: "YOUR_PROJECT_ID",
+  appId: "YOUR_APP_ID"
+};
+
+const app = initializeApp(firebaseConfig);
+
+const database = getDatabase(app);
+const auth = getAuth(app);
+
+let username = "";
+let userId = "";
+
+const messagesRef = ref(database, "messages");
+
+const status = document.getElementById("status");
+const messages = document.getElementById("messages");
+const messageInput = document.getElementById("messageInput");
+
+window.joinChat = async function() {
+
+  const name = document
+    .getElementById("username")
+    .value.trim();
+
+  if (name.length < 2 || name.length > 24) {
+    alert("Choose a username with 2-24 characters.");
+    return;
+  }
+
+  const button = document.getElementById("joinButton");
+  button.disabled = true;
+
+  try {
+
+    const credential = await signInAnonymously(auth);
+
+    username = name;
+    userId = credential.user.uid;
+
+    document.getElementById("login").style.display = "none";
+
+    messageInput.disabled = false;
+
+    document.getElementById("sendButton").disabled = false;
+
+    status.textContent = "🟢 Connected as " + username;
+
+  } catch (error) {
+
+    alert("Connection failed: " + error.message);
+    button.disabled = false;
+
+  }
+};
+
+window.sendMessage = async function() {
+
+  const text = messageInput.value.trim();
+
+  if (!text || !userId) return;
+
+  const button = document.getElementById("sendButton");
+  button.disabled = true;
+
+  try {
+
+    await push(messagesRef, {
+      username: username,
+      uid: userId,
+      text: text,
+      timestamp: serverTimestamp()
+    });
+
+    messageInput.value = "";
+
+  } catch (error) {
+
+    alert("Message failed: " + error.message);
+
+  } finally {
+
+    button.disabled = false;
+
+  }
+};
+
+messageInput.addEventListener("keydown", function(event) {
+
+  if (event.key === "Enter") {
+    event.preventDefault();
+    window.sendMessage();
+  }
+
+});
+
+const recentMessages = query(messagesRef, limitToLast(100));
+
+onValue(recentMessages, function(snapshot) {
+
+  messages.replaceChildren();
+
+  snapshot.forEach(function(child) {
+
+    const data = child.val();
+
+    if (!data || typeof data.text !== "string") return;
+
+    const div = document.createElement("div");
+    div.className = "message";
+
+    const name = document.createElement("b");
+    name.textContent = data.username || "Guest";
+
+    const text = document.createElement("span");
+    text.textContent = data.text;
+
+    const line = document.createElement("br");
+
+    div.append(name, line, text);
+    messages.appendChild(div);
+
+  });
+
+  messages.scrollTop = messages.scrollHeight;
+
+}, function(error) {
+
+  status.textContent = "Chat error: " + error.message;
+
+});
+
+status.textContent = "Enter a username to join.";
+
+</script>
+
+</body>
+</html>
