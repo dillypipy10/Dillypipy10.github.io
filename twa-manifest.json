@@ -20,5 +20,9 @@
   "appVersionName": "1.0.0",
   "appVersionCode": 1,
   "fallbackType": "customtabs",
-  "features": {}
+  "features": {
+    "locationDelegation": {
+      "enabled": true
+    }
+  }
 }

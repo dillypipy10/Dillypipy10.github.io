@@ -57,6 +57,7 @@ header p {
 
 .filters {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin: 15px 0 10px;
@@ -153,28 +154,41 @@ button:disabled {
 <div class="container">
 
   <div id="login">
-    <h2>Welcome!</h2>
-    <p>Choose your username</p>
+    <div id="sign-in-panel">
+      <h2>Sign in to Chatterbox</h2>
+      <p>We’ll email you a secure sign-in link.</p>
+      <label for="authEmail">Email address</label>
+      <input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com" required>
+      <button id="sendLinkButton" type="button">Email me a sign-in link</button>
+      <p id="authStatus" aria-live="polite"></p>
+    </div>
 
-    <input
-      id="username"
-      placeholder="Enter username"
-      maxlength="24"
-    >
-
-    <button id="joinButton" onclick="joinChat()">
-      Join Chat
-    </button>
+    <div id="join-panel" hidden>
+      <h2>Choose your chat name</h2>
+      <input id="username" placeholder="Enter username" maxlength="24" autocomplete="nickname">
+      <button id="joinButton" onclick="joinChat()" disabled>Join Chat</button>
+    </div>
   </div>
 
-  <div class="chat">
+  <div id="auth-session" hidden>
+    <span id="signed-in-as"></span>
+    <button id="signOutButton" type="button">Sign out</button>
+  </div>
+
+  <div class="chat" id="chat-panel" hidden>
 
     <h2>Chat</h2>
 
     <div class="filters">
+      <label for="chatScope">Chat area</label>
+      <select id="chatScope" aria-label="Choose global or local chat" disabled>
+        <option value="global">Global</option>
+        <option value="local">Local (within 10 miles)</option>
+      </select>
       <label for="languageFilter">Filter language</label>
       <select id="languageFilter" aria-label="Filter messages by language"></select>
     </div>
+    <p id="location-note">Local chat sends rounded browser location for 10-mile matching. It is not shown to others and stays in server memory until restart; location may be inaccurate.</p>
 
     <div id="messages">
       <p>Welcome to Chatterbox!</p>
@@ -199,19 +213,31 @@ button:disabled {
 
   </div>
 
-  <p id="status">Enter a username to join.</p>
+  <p id="status">Sign in to connect to Chatterbox.</p>
 
 </div>
 
 <script src="./chat-config.js"></script>
-<script>
+<script type="module">
+import { getCurrentUser, supabase } from "./supabase-client.bundle.js";
+
 const status = document.getElementById("status");
 const messagesElement = document.getElementById("messages");
 const messageInput = document.getElementById("messageInput");
+const chatScope = document.getElementById("chatScope");
 const languageFilter = document.getElementById("languageFilter");
 const messageLanguage = document.getElementById("messageLanguage");
 const joinButton = document.getElementById("joinButton");
 const sendButton = document.getElementById("sendButton");
+const authEmail = document.getElementById("authEmail");
+const authStatus = document.getElementById("authStatus");
+const sendLinkButton = document.getElementById("sendLinkButton");
+const signOutButton = document.getElementById("signOutButton");
+const signedInAs = document.getElementById("signed-in-as");
+const signInPanel = document.getElementById("sign-in-panel");
+const joinPanel = document.getElementById("join-panel");
+const authSession = document.getElementById("auth-session");
+const chatPanel = document.getElementById("chat-panel");
 const chatServerUrl = getChatServerUrl();
 const languages = [
   { code: "en", name: "English" },
@@ -230,6 +256,13 @@ const languages = [
 let username = "";
 let chatMessages = [];
 let serverReady = false;
+let currentChannel = "global";
+let currentLocation = null;
+let currentSessionToken = null;
+let chatEvents = null;
+let channelRequestId = 0;
+let scopeChangeId = 0;
+let authenticatedUser = null;
 
 function addLanguageOptions(select, includeAll) {
   if (includeAll) {
@@ -328,46 +361,171 @@ function renderMessages() {
 
 renderMessages();
 
+function channelUrl(endpoint, sessionToken) {
+  const url = new URL("/api/" + endpoint, chatServerUrl);
+  url.searchParams.set("session", sessionToken);
+  return url.toString();
+}
+
+function connectedStatus() {
+  const area = currentChannel === "local" ? "local chat (within 10 miles)" : "global chat";
+  status.textContent = username
+    ? "🟢 Joined as " + username + " in " + area + "."
+    : "Connected to " + area + ". Choose a username to join.";
+}
+
+async function getAccessToken() {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  if (!data.session) throw new Error("Sign in again to continue.");
+  return data.session.access_token;
+}
+
+async function createChatSession(mode, location) {
+  const accessToken = await getAccessToken();
+  const sessionRequest = { mode: mode };
+  if (mode === "local") {
+    sessionRequest.latitude = location.latitude;
+    sessionRequest.longitude = location.longitude;
+  }
+
+  const response = await fetch(chatServerUrl + "/api/chat-sessions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer " + accessToken
+    },
+    body: JSON.stringify(sessionRequest)
+  });
+  const result = await response.json();
+  if (!response.ok || typeof result.session !== "string") {
+    throw new Error(result.error || "Could not start chat.");
+  }
+  return result.session;
+}
+
+async function openChannel(mode, location) {
+  const requestId = ++channelRequestId;
+  const sessionToken = await createChatSession(mode, location);
+  if (requestId !== channelRequestId) return false;
+
+  const messagesUrl = channelUrl("messages", sessionToken);
+  const response = await fetch(messagesUrl);
+  if (!response.ok) {
+    throw new Error("Server returned HTTP " + response.status + ".");
+  }
+  const messages = await response.json();
+  if (!Array.isArray(messages) || !messages.every(isValidMessage)) {
+    throw new Error("The chat server returned invalid message data.");
+  }
+  if (requestId !== channelRequestId) return false;
+
+  const events = new EventSource(channelUrl("events", sessionToken));
+  if (requestId !== channelRequestId) {
+    events.close();
+    return false;
+  }
+
+  if (chatEvents) chatEvents.close();
+  chatEvents = events;
+  currentChannel = mode;
+  currentLocation = location;
+  currentSessionToken = sessionToken;
+  chatScope.value = mode;
+  setMessages(messages);
+  connectedStatus();
+
+  events.onopen = function() {
+    if (requestId === channelRequestId) connectedStatus();
+  };
+  events.onmessage = function(event) {
+    if (requestId !== channelRequestId) return;
+    try {
+      setMessages(JSON.parse(event.data));
+    } catch (error) {
+      status.textContent = "Could not update chat: " + error.message;
+    }
+  };
+  events.onerror = function() {
+    if (requestId === channelRequestId) {
+      status.textContent = "Connection interrupted. Reconnecting to chat server…";
+    }
+  };
+  return true;
+}
+
+function getCurrentLocation() {
+  return new Promise(function(resolve, reject) {
+    if (!navigator.geolocation) {
+      reject(new Error("Location is unavailable in this browser."));
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      function(position) {
+        resolve({
+          latitude: Math.round(position.coords.latitude * 1000) / 1000,
+          longitude: Math.round(position.coords.longitude * 1000) / 1000
+        });
+      },
+      function(error) {
+        const messages = {
+          1: "Location permission was denied. Allow location access to use local chat.",
+          2: "Your location could not be determined. Try again when location is available.",
+          3: "Location request timed out. Try again."
+        };
+        reject(new Error(messages[error.code] || "Could not get your location."));
+      },
+      { enableHighAccuracy: false, maximumAge: 60000, timeout: 15000 }
+    );
+  });
+}
+
 async function connectToChatServer() {
+  if (!authenticatedUser) return;
+
   if (!chatServerUrl) {
     status.textContent = "Chat server not configured. Set CHAT_SERVER_URL in chat-config.js.";
     joinButton.disabled = true;
+    chatScope.disabled = true;
     return;
   }
 
   try {
-    const response = await fetch(chatServerUrl + "/api/messages");
-    if (!response.ok) {
-      throw new Error("Server returned HTTP " + response.status + ".");
-    }
-    setMessages(await response.json());
+    await openChannel("global", null);
     serverReady = true;
     joinButton.disabled = false;
-    status.textContent = "Connected to chat server. Choose a username to join.";
-
-    const events = new EventSource(chatServerUrl + "/api/events");
-    events.onopen = function() {
-      status.textContent = username
-        ? "🟢 Joined as " + username + ". Messages are shared online."
-        : "Connected to chat server. Choose a username to join.";
-    };
-    events.onmessage = function(event) {
-      try {
-        setMessages(JSON.parse(event.data));
-      } catch (error) {
-        status.textContent = "Could not update chat: " + error.message;
-      }
-    };
-    events.onerror = function() {
-      status.textContent = "Connection interrupted. Reconnecting to chat server…";
-    };
+    chatScope.disabled = false;
   } catch (error) {
     status.textContent = "Could not connect to chat server: " + error.message;
     joinButton.disabled = true;
+    chatScope.disabled = true;
   }
 }
 
-connectToChatServer();
+chatScope.addEventListener("change", async function() {
+  if (!serverReady) return;
+
+  const changeId = ++scopeChangeId;
+  const requestedChannel = chatScope.value;
+  try {
+    if (requestedChannel === "local") {
+      status.textContent = "Requesting location for local chat…";
+    }
+    const location = requestedChannel === "local" ? await getCurrentLocation() : null;
+    if (changeId !== scopeChangeId) return;
+    await openChannel(requestedChannel, location);
+  } catch (error) {
+    if (changeId !== scopeChangeId) return;
+    chatScope.value = currentChannel;
+    status.textContent = error.message;
+    try {
+      await openChannel(currentChannel, currentLocation);
+    } catch (reconnectError) {
+      status.textContent = "Could not reconnect to chat server: " + reconnectError.message;
+    }
+  }
+});
 
 window.joinChat = function() {
   if (!serverReady) {
@@ -383,13 +541,131 @@ window.joinChat = function() {
   }
 
   username = name;
-  document.getElementById("login").style.display = "none";
+  joinPanel.hidden = true;
   messageInput.disabled = false;
   messageLanguage.disabled = false;
   sendButton.disabled = false;
-  status.textContent = "🟢 Joined as " + username + ". Messages are shared online.";
+  connectedStatus();
   messageInput.focus();
 };
+
+sendLinkButton.addEventListener("click", async function() {
+  const email = authEmail.value.trim();
+  if (!email) {
+    authStatus.textContent = "Enter your email address.";
+    authEmail.focus();
+    return;
+  }
+
+  sendLinkButton.disabled = true;
+  authStatus.textContent = "Sending your sign-in link…";
+  try {
+    const { error } = await supabase.auth.signInWithOtp({
+      email: email,
+      options: { emailRedirectTo: window.location.href }
+    });
+    if (error) throw error;
+    authStatus.textContent = "Check your email for a secure sign-in link.";
+  } catch (error) {
+    authStatus.textContent = "Could not send sign-in link: " + error.message;
+  } finally {
+    sendLinkButton.disabled = false;
+  }
+});
+
+function showSignedOut() {
+  authenticatedUser = null;
+  serverReady = false;
+  username = "";
+  currentChannel = "global";
+  currentLocation = null;
+  currentSessionToken = null;
+  if (chatEvents) chatEvents.close();
+  chatEvents = null;
+  joinPanel.hidden = true;
+  signInPanel.hidden = false;
+  authSession.hidden = true;
+  chatPanel.hidden = true;
+  joinButton.disabled = true;
+  chatScope.disabled = true;
+  chatScope.value = "global";
+  messageInput.disabled = true;
+  messageLanguage.disabled = true;
+  sendButton.disabled = true;
+}
+
+function showSignedIn(user) {
+  if (authenticatedUser && authenticatedUser.id === user.id) return;
+  authenticatedUser = user;
+  signInPanel.hidden = true;
+  joinPanel.hidden = false;
+  authSession.hidden = false;
+  chatPanel.hidden = false;
+  signedInAs.textContent = "Signed in as " + user.email;
+  if (!document.getElementById("username").value) {
+    document.getElementById("username").value =
+      user.user_metadata?.display_name || user.email.split("@")[0];
+  }
+  connectToChatServer();
+}
+
+signOutButton.addEventListener("click", async function() {
+  signOutButton.disabled = true;
+  let revokeError = null;
+  try {
+    if (currentSessionToken) {
+      const accessToken = await getAccessToken();
+      const response = await fetch(chatServerUrl + "/api/chat-sessions", {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer " + accessToken
+        },
+        body: JSON.stringify({ session: currentSessionToken })
+      });
+      if (!response.ok) {
+        const result = await response.json();
+        throw new Error(result.error || "Could not close the chat session.");
+      }
+    }
+  } catch (error) {
+    revokeError = error;
+  }
+
+  const { error } = await supabase.auth.signOut();
+  if (error) {
+    status.textContent = "Could not sign out: " + error.message;
+  } else if (revokeError) {
+    showSignedOut();
+    authStatus.textContent = "Signed out. The chat session will expire automatically.";
+  } else {
+    showSignedOut();
+    authStatus.textContent = "Signed out.";
+  }
+  signOutButton.disabled = false;
+});
+
+supabase.auth.onAuthStateChange(function(_event, session) {
+  if (session?.user) {
+    showSignedIn(session.user);
+  } else if (authenticatedUser) {
+    showSignedOut();
+  }
+});
+
+getCurrentUser()
+  .then(function(user) {
+    if (user) {
+      showSignedIn(user);
+    } else {
+      showSignedOut();
+      authStatus.textContent = "Sign in with your email to join the chat.";
+    }
+  })
+  .catch(function(error) {
+    showSignedOut();
+    authStatus.textContent = "Could not check your sign-in: " + error.message;
+  });
 
 window.sendMessage = async function() {
   const text = messageInput.value.trim();
@@ -400,17 +676,25 @@ window.sendMessage = async function() {
   status.textContent = "Sending message…";
 
   try {
+    const message = {
+      username: username,
+      text: text,
+      language: language,
+      session: currentSessionToken
+    };
     const response = await fetch(chatServerUrl + "/api/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: username, text: text, language: language })
+      body: JSON.stringify(message)
     });
     const result = await response.json();
     if (!response.ok) {
       throw new Error(result.error || "The message could not be sent.");
     }
     messageInput.value = "";
-    status.textContent = "Message sent (" + languageName(language) + ").";
+    status.textContent = "Message sent to " +
+      (currentChannel === "local" ? "local chat" : "global chat") +
+      " (" + languageName(language) + ").";
   } catch (error) {
     status.textContent = "Could not send message: " + error.message;
   } finally {

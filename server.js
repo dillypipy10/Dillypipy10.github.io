@@ -1,12 +1,21 @@
 const http = require("node:http");
+const { randomBytes } = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const supabaseConfig = require("./supabase-config.json");
 
 const PORT = Number(process.env.PORT || 8080);
 const MAX_MESSAGES = 100;
 const MAX_REQUEST_BYTES = 8192;
 const MESSAGE_LIMIT = 30;
 const RATE_WINDOW_MS = 60 * 1000;
+const LOCAL_RADIUS_MILES = 10;
+const EARTH_RADIUS_MILES = 3958.8;
+const LOCAL_SESSION_TTL_MS = 30 * 60 * 1000;
+const MAX_CHAT_SESSIONS = 10000;
+const SUPABASE_URL = (process.env.SUPABASE_URL || supabaseConfig.url).replace(/\/+$/, "");
+const SUPABASE_PUBLISHABLE_KEY =
+  process.env.SUPABASE_PUBLISHABLE_KEY || supabaseConfig.publishableKey;
 const ALLOWED_LANGUAGES = new Set([
   "en", "es", "fr", "de", "it", "pt", "zh", "ja", "ar", "hi", "ru", "other"
 ]);
@@ -26,9 +35,11 @@ if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
 }
 
 let messages = [];
+let localMessages = [];
 let writeQueue = Promise.resolve();
 const eventClients = new Set();
 const rateLimits = new Map();
+const chatSessions = new Map();
 
 function sendJson(response, statusCode, data) {
   response.writeHead(statusCode, {
@@ -44,11 +55,73 @@ function applyCors(request, response) {
   if (!ALLOWED_ORIGINS.has(origin)) return false;
 
   response.setHeader("Access-Control-Allow-Origin", origin);
-  response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  response.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
   response.setHeader("Access-Control-Max-Age", "600");
   response.setHeader("Vary", "Origin");
   return true;
+}
+
+async function verifySupabaseUser(request) {
+  const authorization = request.headers.authorization || "";
+  const accessToken = authorization.startsWith("Bearer ")
+    ? authorization.slice("Bearer ".length)
+    : "";
+  if (!accessToken) {
+    throw Object.assign(new Error("Sign in to use chat."), { statusCode: 401 });
+  }
+
+  let response;
+  try {
+    response = await fetch(SUPABASE_URL + "/auth/v1/user", {
+      headers: {
+        "apikey": SUPABASE_PUBLISHABLE_KEY,
+        "Authorization": "Bearer " + accessToken
+      },
+      signal: AbortSignal.timeout(8000)
+    });
+  } catch (error) {
+    console.error("Could not verify Supabase session:", error);
+    throw Object.assign(new Error("Authentication service is unavailable."), { statusCode: 503 });
+  }
+
+  if (response.status === 401 || response.status === 403) {
+    throw Object.assign(new Error("Sign in again to use chat."), { statusCode: 401 });
+  }
+  if (!response.ok) {
+    console.error("Supabase user verification failed with HTTP " + response.status + ".");
+    throw Object.assign(new Error("Authentication service is unavailable."), { statusCode: 503 });
+  }
+
+  const user = await response.json();
+  if (!user || typeof user.id !== "string") {
+    throw Object.assign(new Error("Authentication service returned an invalid user."), { statusCode: 502 });
+  }
+  return user;
+}
+
+function getChatSession(token) {
+  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    return null;
+  }
+  const session = chatSessions.get(token);
+  if (!session) return null;
+  if (session.expiresAt <= Date.now()) {
+    chatSessions.delete(token);
+    return null;
+  }
+  session.expiresAt = Date.now() + LOCAL_SESSION_TTL_MS;
+  return session;
+}
+
+function revokeChatSession(token) {
+  chatSessions.delete(token);
+  for (const client of eventClients) {
+    if (client.sessionToken !== token) continue;
+    clearInterval(client.heartbeat);
+    client.response.end();
+    eventClients.delete(client);
+  }
 }
 
 function isMessage(message) {
@@ -86,21 +159,65 @@ async function persistMessages(nextMessages) {
   await fs.rename(temporaryFile, DATA_FILE);
 }
 
-function publishMessages() {
-  const event = "data: " + JSON.stringify(messages) + "\n\n";
+function validLocation(latitude, longitude) {
+  return Number.isFinite(latitude) &&
+    latitude >= -90 && latitude <= 90 &&
+    Number.isFinite(longitude) &&
+    longitude >= -180 && longitude <= 180;
+}
+
+function distanceMiles(first, second) {
+  const radians = (degrees) => degrees * Math.PI / 180;
+  const latitudeDifference = radians(second.latitude - first.latitude);
+  const longitudeDifference = radians(second.longitude - first.longitude);
+  const firstLatitude = radians(first.latitude);
+  const secondLatitude = radians(second.latitude);
+  const haversine = Math.sin(latitudeDifference / 2) ** 2 +
+    Math.cos(firstLatitude) * Math.cos(secondLatitude) *
+    Math.sin(longitudeDifference / 2) ** 2;
+  return 2 * EARTH_RADIUS_MILES * Math.asin(Math.sqrt(haversine));
+}
+
+function messagesForLocation(location) {
+  return localMessages
+    .filter((message) => distanceMiles(location, message) <= LOCAL_RADIUS_MILES)
+    .map(({ username, text, language, createdAt }) => ({ username, text, language, createdAt }));
+}
+
+function publishMessages(mode) {
   for (const client of eventClients) {
-    if (!client.write(event)) {
+    if (client.mode !== mode) continue;
+
+    if (!getChatSession(client.sessionToken)) {
+      clearInterval(client.heartbeat);
+      client.response.end();
+      eventClients.delete(client);
+      continue;
+    }
+    const channelMessages = client.mode === "local"
+      ? messagesForLocation(client.location)
+      : messages;
+    const event = "data: " + JSON.stringify(channelMessages) + "\n\n";
+    if (!client.response.write(event)) {
+      clearInterval(client.heartbeat);
+      client.response.end();
       eventClients.delete(client);
     }
   }
 }
 
-function addMessage(message) {
+function addMessage(message, mode, location) {
+  if (mode === "local") {
+    localMessages = [...localMessages, { ...message, ...location }].slice(-MAX_MESSAGES);
+    publishMessages("local");
+    return Promise.resolve(message);
+  }
+
   const operation = writeQueue.then(async () => {
     const nextMessages = [...messages, message].slice(-MAX_MESSAGES);
     await persistMessages(nextMessages);
     messages = nextMessages;
-    publishMessages();
+    publishMessages("global");
     return message;
   });
   writeQueue = operation.catch(() => {});
@@ -181,24 +298,147 @@ async function handleRequest(request, response) {
     return;
   }
 
+  if (request.method === "POST" && url.pathname === "/api/chat-sessions") {
+    if (!request.headers["content-type"]?.startsWith("application/json")) {
+      sendJson(response, 415, { error: "Content-Type must be application/json." });
+      return;
+    }
+    let payload;
+    try {
+      payload = JSON.parse(await readRequestBody(request));
+    } catch (error) {
+      sendJson(response, error.statusCode || 400, { error: error.statusCode ? error.message : "Invalid JSON." });
+      return;
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+        (payload.mode !== "global" && payload.mode !== "local")) {
+      sendJson(response, 400, { error: "Mode must be global or local." });
+      return;
+    }
+    const location = payload.mode === "local"
+      ? { latitude: payload.latitude, longitude: payload.longitude }
+      : null;
+    if (payload.mode === "local" &&
+        !validLocation(location.latitude, location.longitude)) {
+      sendJson(response, 400, { error: "A valid location is required for local chat." });
+      return;
+    }
+
+    if (!allowMessage(request)) {
+      sendJson(response, 429, { error: "Chat session limit reached. Try again in a minute." });
+      return;
+    }
+
+    let user;
+    try {
+      user = await verifySupabaseUser(request);
+    } catch (error) {
+      sendJson(response, error.statusCode || 503, { error: error.message });
+      return;
+    }
+
+    if (chatSessions.size >= MAX_CHAT_SESSIONS) {
+      const now = Date.now();
+      for (const [token, session] of chatSessions) {
+        if (session.expiresAt <= now) chatSessions.delete(token);
+      }
+      if (chatSessions.size >= MAX_CHAT_SESSIONS) {
+        sendJson(response, 503, { error: "Chat is temporarily full. Try again later." });
+        return;
+      }
+    }
+
+    const sessionToken = randomBytes(32).toString("base64url");
+    chatSessions.set(sessionToken, {
+      userId: user.id,
+      mode: payload.mode,
+      location,
+      expiresAt: Date.now() + LOCAL_SESSION_TTL_MS
+    });
+    sendJson(response, 201, { session: sessionToken });
+    return;
+  }
+
+  if (request.method === "DELETE" && url.pathname === "/api/chat-sessions") {
+    let payload;
+    try {
+      payload = JSON.parse(await readRequestBody(request));
+    } catch (error) {
+      sendJson(response, error.statusCode || 400, { error: error.statusCode ? error.message : "Invalid JSON." });
+      return;
+    }
+    if (!payload || typeof payload.session !== "string") {
+      sendJson(response, 400, { error: "A chat session is required." });
+      return;
+    }
+    if (!allowMessage(request)) {
+      sendJson(response, 429, { error: "Chat session limit reached. Try again in a minute." });
+      return;
+    }
+
+    let user;
+    try {
+      user = await verifySupabaseUser(request);
+    } catch (error) {
+      sendJson(response, error.statusCode || 503, { error: error.message });
+      return;
+    }
+
+    const session = getChatSession(payload && payload.session);
+    if (!session || session.userId !== user.id) {
+      sendJson(response, 404, { error: "Chat session not found." });
+      return;
+    }
+    revokeChatSession(payload.session);
+    response.writeHead(204);
+    response.end();
+    return;
+  }
+
   if (request.method === "GET" && url.pathname === "/api/messages") {
-    sendJson(response, 200, messages);
+    const session = getChatSession(url.searchParams.get("session"));
+    if (!session) {
+      sendJson(response, 401, { error: "Chat session expired. Sign in again." });
+      return;
+    }
+    if (session.mode === "global") {
+      sendJson(response, 200, messages);
+      return;
+    }
+    sendJson(response, 200, messagesForLocation(session.location));
     return;
   }
 
   if (request.method === "GET" && url.pathname === "/api/events") {
+    const sessionToken = url.searchParams.get("session");
+    const session = getChatSession(sessionToken);
+    if (!session) {
+      sendJson(response, 401, { error: "Chat session expired. Sign in again." });
+      return;
+    }
+
+    const client = { response, mode: session.mode, location: session.location, sessionToken, heartbeat: null };
+    const initialMessages = session.mode === "local"
+      ? messagesForLocation(session.location)
+      : messages;
     response.writeHead(200, {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       "Connection": "keep-alive",
       "X-Accel-Buffering": "no"
     });
-    response.write("data: " + JSON.stringify(messages) + "\n\n");
-    eventClients.add(response);
-    const heartbeat = setInterval(() => response.write(":keepalive\n\n"), 25000);
+    response.write("data: " + JSON.stringify(initialMessages) + "\n\n");
+    eventClients.add(client);
+    client.heartbeat = setInterval(() => {
+      if (!getChatSession(sessionToken)) {
+        response.end();
+        return;
+      }
+      response.write(":keepalive\n\n");
+    }, 25000);
     response.on("close", () => {
-      clearInterval(heartbeat);
-      eventClients.delete(response);
+      clearInterval(client.heartbeat);
+      eventClients.delete(client);
     });
     return;
   }
@@ -206,10 +446,6 @@ async function handleRequest(request, response) {
   if (request.method === "POST" && url.pathname === "/api/messages") {
     if (!request.headers["content-type"]?.startsWith("application/json")) {
       sendJson(response, 415, { error: "Content-Type must be application/json." });
-      return;
-    }
-    if (!allowMessage(request)) {
-      sendJson(response, 429, { error: "Message limit reached. Try again in a minute." });
       return;
     }
 
@@ -225,6 +461,11 @@ async function handleRequest(request, response) {
       sendJson(response, 400, { error: "Message must be a JSON object." });
       return;
     }
+    const session = getChatSession(payload.session);
+    if (!session) {
+      sendJson(response, 401, { error: "Chat session expired. Sign in again." });
+      return;
+    }
     const message = {
       username: typeof payload.username === "string" ? payload.username.trim() : "",
       text: typeof payload.text === "string" ? payload.text.trim() : "",
@@ -235,9 +476,13 @@ async function handleRequest(request, response) {
       sendJson(response, 400, { error: "Enter a 2-24 character username, a message up to 500 characters, and a supported language." });
       return;
     }
+    if (!allowMessage(request)) {
+      sendJson(response, 429, { error: "Message limit reached. Try again in a minute." });
+      return;
+    }
 
     try {
-      await addMessage(message);
+      await addMessage(message, session.mode, session.location);
       sendJson(response, 201, message);
     } catch (error) {
       console.error("Could not save chat message:", error);

@@ -1,13 +1,21 @@
 {
   "name": "people-app",
   "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node server.js",
+    "build:supabase": "esbuild supabase-client.js --bundle --format=esm --minify --outfile=supabase-client.bundle.js && node scripts/normalize-supabase-bundle.cjs",
     "android:init": "bubblewrap init --manifest=https://dillypipy10.github.io/manifest.webmanifest",
     "android:build": "bubblewrap build",
     "android:update": "bubblewrap update"
   },
+  "dependencies": {
+    "@supabase/supabase-js": "2.121.0"
+  },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "@bubblewrap/cli": "^1.28.1"
   }
 }
