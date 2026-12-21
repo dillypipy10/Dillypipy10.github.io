@@ -1,20 +1,129 @@
-people ✦
-About
-Projects
-Contact
-WELCOME TO MY CORNER OF THE INTERNET
-Hey, I'm people.
-This is my website! I share what I'm working on, what I love, and a little bit about myself.
-See my projects ↓
-About me
-Write something about yourself here. What do you enjoy doing? What are your goals?
-My projects
-Project One
-Describe something cool you made.
-Project Two
-Share an idea or project you're building.
-Coming Soon
-More awesome things on the way.
-Get in touch
-Want to say hello? Replace this with your favorite contact method or social link.
-Made with ♥ • people
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>people</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #0b1020;
+      color: white;
+      text-align: center;
+    }
+
+    header {
+      background: #151e35;
+      padding: 25px;
+    }
+
+    h1 {
+      color: #78dcca;
+      font-size: 45px;
+    }
+
+    nav a {
+      color: white;
+      margin: 10px;
+      text-decoration: none;
+    }
+
+    nav a:hover {
+      color: #78dcca;
+    }
+
+    section {
+      padding: 50px 20px;
+    }
+
+    .card {
+      background: #151e35;
+      padding: 25px;
+      margin: 15px auto;
+      border-radius: 15px;
+      max-width: 400px;
+    }
+
+    button {
+      background: #78dcca;
+      color: black;
+      border: none;
+      padding: 15px 30px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 16px;
+    }
+
+    button:hover {
+      background: white;
+    }
+
+    footer {
+      background: #151e35;
+      padding: 20px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <header>
+    <h1>people</h1>
+    <p>Welcome to people!</p>
+
+    <nav>
+      <a href="#home">Home</a>
+      <a href="#about">About</a>
+      <a href="#projects">Projects</a>
+    </nav>
+  </header>
+
+  <section id="home">
+    <h1>Welcome to people</h1>
+    <p>Your new website starts here!</p>
+
+    <button onclick="sayHello()">
+      Click Me!
+    </button>
+  </section>
+
+  <section id="about">
+    <h2>About people</h2>
+    <p>
+      This is a website created with HTML,
+      CSS, and JavaScript.
+    </p>
+  </section>
+
+  <section id="projects">
+    <h2>Projects</h2>
+
+    <div class="card">
+      <h3>Project 1</h3>
+      <p>Something awesome is coming!</p>
+    </div>
+
+    <div class="card">
+      <h3>Project 2</h3>
+      <p>More features coming soon!</p>
+    </div>
+  </section>
+
+  <footer>
+    <p>© 2026 people</p>
+  </footer>
+
+  <script>
+    function sayHello() {
+      alert("Welcome to people!");
+    }
+  </script>
+
+</body>
+</html>
