@@ -60,6 +60,20 @@
       outline: 2px solid #78dcca;
     }
 
+    .project-link {
+      display: inline-block;
+      margin-top: 10px;
+      padding: 12px 20px;
+      border-radius: 10px;
+      background: #78dcca;
+      color: black;
+      font-weight: bold;
+    }
+
+    a.card:hover .project-link {
+      background: white;
+    }
+
     button {
       background: #78dcca;
       color: black;
@@ -114,9 +128,10 @@
   <section id="projects">
     <h2>Projects</h2>
 
-    <a class="card" href="project1.html">
+    <a class="card" href="./project1.html">
       <h3>Project 1</h3>
       <p>Something awesome is coming!</p>
+      <span class="project-link">Open Project 1</span>
     </a>
 
     <div class="card">
