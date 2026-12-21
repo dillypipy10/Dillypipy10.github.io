@@ -24,7 +24,7 @@ The `GET /health` endpoint can be used as a hosting health check.
 
 ## Deploy the chat server on Render
 
-`render.yaml` defines a single-instance Node.js web service with a 1 GB persistent disk for global chat history. Render's Starter service and persistent disk are paid resources; review Render's current pricing before deploying. In the Render dashboard, create a Blueprint from this repository after the deployment configuration is merged to `main`, choose a region, and review the resources before confirming.
+`render.yaml` defines a single-instance Node.js web service with a 1 GB persistent disk for global chat history. Render's Starter service and persistent disk are paid resources; review Render's current pricing before deploying. In the Render dashboard, create a Blueprint from this repository and select the branch containing `render.yaml` (`feat/google-play-app` before this PR is merged, or `main` afterward). Choose a region and review the resources before confirming.
 
 After the service reports healthy, copy its HTTPS origin into `chat-config.js` as `window.CHAT_SERVER_URL` and publish that site change. The website will not connect to chat until this URL is set. Keep the service at one instance because chat sessions, local messages, and rate limits are held in memory.
 
